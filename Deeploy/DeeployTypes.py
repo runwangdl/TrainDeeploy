@@ -2809,7 +2809,8 @@ class NetworkContainer():
         # The boundary is the first gradient node ("...Grad...") that follows the
         # loss node; only training graphs contain that pattern, so inference and
         # optimizer networks emit nothing. The C is wrapped in
-        # #ifdef POWER_MEASUREMENT, so non-power builds are byte-for-byte
+        # #ifdef POWER_FWDBWD_MARK (opt-in: every extra GPIO edge inside a dispatch is an
+        # edge the PPK2 digital channel can drop), so builds that do not ask are byte-for-byte
         # unchanged. Cluster core 0 (the network-function orchestrator) drives
         # GPIO 89; GPIOs is defined by the training harness (deeploytraintest.c).
         # Board latency runs build with POWER_MEASUREMENT too, and the busy wait

@@ -64,6 +64,23 @@ if(SLAVESTACKSIZE)
   target_compile_definitions(${ProjectId} PRIVATE SLAVESTACKSIZE=${SLAVESTACKSIZE})
 endif()
 
+# Power-capture shape (see deeploytraintest.c). A -D on the runner is only a CMake
+# cache variable; it reaches the compiler solely through these definitions.
+# GPIO_PHASE: 1 = bracket only the training dispatch, 2 = only the optimizer
+# dispatch, 3 (default) = both plus MARKER_TICKS ticks before the optimizer.
+if(GPIO_PHASE)
+  target_compile_definitions(${ProjectId} PRIVATE GPIO_PHASE=${GPIO_PHASE})
+endif()
+if(HOLD_AT_END)
+  target_compile_definitions(${ProjectId} PRIVATE HOLD_AT_END)
+endif()
+if(MARKER_US)
+  target_compile_definitions(${ProjectId} PRIVATE MARKER_US=${MARKER_US})
+endif()
+if(DEFINED MARKER_TICKS)
+  target_compile_definitions(${ProjectId} PRIVATE MARKER_TICKS=${MARKER_TICKS})
+endif()
+
 # Untiled baseline: "L1" buffers come from FC L2 and the mchan transfers become
 # memcpy, so the cluster computes over the L2 fabric instead of out of TCDM.
 # Both branches are emitted by codegen; this define selects the untiled one.

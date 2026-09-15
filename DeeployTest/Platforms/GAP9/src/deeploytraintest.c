@@ -106,7 +106,110 @@
  * ---------------------------------------------------------------------- */
 #ifdef POWER_MEASUREMENT
 unsigned int GPIOs = 89;
-#define WRITE_GPIO(x) pi_gpio_pin_write(GPIOs, x)
+static volatile int _gpio_hi = 0;
+#define WRITE_GPIO(x)                                                          \
+  do {                                                                         \
+    _gpio_hi = (x);                                                            \
+    pi_gpio_pin_write(GPIOs, (x));                                             \
+  } while (0)
+
+/* Hard guarantee that nothing prints inside the measured window.
+ *
+ * A printf that reaches a GPIO-high window does not merely add UART power: the
+ * default path is PRINTF_SEMIHOST, which HALTS THE CORE and traps to the
+ * debugger, so one dispatch's pulse arrives at the PPK2 chopped into fragments
+ * separated by dead time. Every per-phase number computed from such a capture
+ * is then averaged over fragments of a dispatch rather than over the dispatch,
+ * and nothing in the output says so.
+ *
+ * The #ifndef POWER_MEASUREMENT guards on individual call sites are easy to
+ * forget on the next edit, so make the property structural: while GPIO is high,
+ * printf does nothing. printf is itself a macro in the SDK, hence the #undef
+ * and the forwarding function. Only this translation unit is covered; the
+ * generated network code carries exactly one printf (the arena-allocation
+ * FATAL, which aborts anyway) and the SDK is silent at PI_LOG_NONE.
+ */
+#include <stdarg.h>
+#undef printf
+static int _pm_printf(const char *fmt, ...) {
+  if (_gpio_hi) {
+    return 0;
+  }
+  va_list ap;
+  va_start(ap, fmt);
+  int r = vprintf(fmt, ap);
+  va_end(ap);
+  return r;
+}
+#define printf _pm_printf
+
+/* Phase marker. Both the TrainingNetwork and the OptimizerNetwork dispatch are
+ * bracketed by GPIO 89, which is what lets the PPK2 trace attribute power per
+ * phase -- but the two pulse kinds are otherwise indistinguishable, so an
+ * analysis has to assume the (T x N_ACCUM, O) pattern and therefore has to know
+ * N_ACCUM. Captures were being written without recording it, leaving traces
+ * that could not be segmented after the fact. Prefix the optimizer dispatch
+ * with two short pulses so each pulse train identifies its own phases:
+ *
+ *     [long]            TrainingNetwork  (fwd + bwd + accumulate)
+ *     [tick][tick][long] OptimizerNetwork (SGD)
+ *
+ * MARKER_US is far shorter than any dispatch and an order of magnitude longer
+ * than the 10 us PPK2 sample period, so the ticks are unambiguous at 100 kHz
+ * and negligible in the energy total.
+ *
+ * THREE ticks, not two, and never fewer: a printf that reaches the UART or --
+ * far worse -- the semihosting path (PRINTF_SEMIHOST is on by default, and it
+ * HALTS THE CORE) chops a dispatch's GPIO-high window into fragments separated
+ * by short lows, which is structurally similar to a two-tick prefix. Three is
+ * a count that fragmentation does not produce as a clean prefix, and the
+ * analyser reports every short segment it sees rather than silently folding it
+ * into a marker. Keep every printf inside the training loop behind
+ * #ifndef POWER_MEASUREMENT; a single stray one invalidates the capture.
+ */
+/* Which phase the GPIO ROI brackets.
+ *
+ *   GPIO_PHASE 3 (default) - bracket both dispatches and emit the tick marker
+ *                            before the optimizer, so ONE capture can in
+ *                            principle be split into the two phases.
+ *   GPIO_PHASE 1           - bracket ONLY the training dispatch
+ *   GPIO_PHASE 2           - bracket ONLY the optimizer dispatch
+ *
+ * Prefer two captures at 1 and 2 over one capture at 3. Measured on this rig:
+ * with the tick marker present, a 2 ms tick came back either fragmented into
+ * four pieces or missing altogether while the analog channel stayed flat at the
+ * idle level -- the digital channel drops edges, and total GPIO-high time ran
+ * ~18% under what the harness emitted. Splitting one phase per build removes
+ * every fast toggle: the trace becomes N_TRAIN_STEPS long, clean blocks, which
+ * is what this capture chain can actually track. Modes 1 and 2 emit no marker.
+ */
+#ifndef GPIO_PHASE
+#define GPIO_PHASE 3
+#endif
+#define GPIO_PHASE_TRAIN 1
+#define GPIO_PHASE_OPT 2
+
+/* Overridable with -D so the marker can be made unmistakable for diagnostics
+ * without editing this file. The defaults are NOT safe at every clock: a tick
+ * is pi_time_wait_us(), i.e. wall-clock, and so does not shrink when the core
+ * clock rises, while dispatches do -- at 370 MHz a DS-CNN optimizer dispatch is
+ * ~0.23 ms, well inside a 500 us tick window, and a duration-only analyser eats
+ * it as a marker tick. Prefer a tick that is longer than the shortest dispatch
+ * you expect to resolve. */
+#ifndef MARKER_US
+#define MARKER_US 500
+#endif
+#ifndef MARKER_TICKS
+#define MARKER_TICKS 3
+#endif
+static inline void GPIO_PHASE_MARK(void) {
+  for (int _m = 0; _m < MARKER_TICKS; _m++) {
+    WRITE_GPIO(1);
+    pi_time_wait_us(MARKER_US);
+    WRITE_GPIO(0);
+    pi_time_wait_us(MARKER_US);
+  }
+}
 
 #ifndef FREQ_FC
 #define FREQ_FC 240
@@ -195,6 +298,10 @@ struct pi_device cluster_dev;
 
 static unsigned int g_train_cycles_acc = 0;
 static unsigned int g_opt_cycles_acc = 0;
+#ifdef HOLD_AT_END
+/* Set once every counter above is final; read over JTAG (see end of main). */
+static volatile unsigned int g_bench_done = 0;
+#endif
 
 /* Summary-mode tiling profile (DEEPLOY_PROFILE_SUMMARY=1 at code generation):
  * every tile loop adds its waits here, [level*3 + {ingress wait, kernel, egress
@@ -308,11 +415,18 @@ static void run_optimizer_step(void) {
   pi_cluster_task(&opt_task, RunOptimizerNetworkWrapper, NULL);
   SET_SLAVE_STACK(opt_task);
 #ifdef POWER_MEASUREMENT
+#if (GPIO_PHASE == 3)
+  GPIO_PHASE_MARK(); /* ticks => the next pulse is the optimizer (mode 3 only) */
+#endif
+#if (GPIO_PHASE & GPIO_PHASE_OPT)
   WRITE_GPIO(1); /* OptimizerNetwork (SGD) dispatch — its own power peak */
+#endif
 #endif
   pi_cluster_send_task_to_cl(&cluster_dev, &opt_task);
 #ifdef POWER_MEASUREMENT
+#if (GPIO_PHASE & GPIO_PHASE_OPT)
   WRITE_GPIO(0);
+#endif
 #endif
 
   /* --- Step C: copy weight_updated back to training network's weight buffers
@@ -383,9 +497,6 @@ static void CompareLossesOnCluster(void *args) {
     printf("  [loss %u] computed=%.6f  ref=%.6f  diff=%.6f  TOL=%.6f\r\n", i,
            (double)a->computed[i], (double)a->reference[i], (double)diff,
            (double)tol);
-    /* Written as !(diff <= tol), not (diff > tol): every comparison with NaN is
-     * false, so a NaN loss passed the old check and the board reported
-     * "Errors: 0 out of 4" over four NaN losses. */
     if (!(diff <= tol)) {
       errors++;
     }
@@ -610,7 +721,7 @@ int main(void) {
       /* ③ Forward + backward + InPlaceAccumulatorV2. */
       pi_cluster_task(&cluster_task, RunTrainingNetworkWrapper, NULL);
       SET_SLAVE_STACK(cluster_task);
-#ifdef POWER_MEASUREMENT
+#if defined(POWER_MEASUREMENT) && (GPIO_PHASE & GPIO_PHASE_TRAIN)
       /* One power peak per mini-batch = TrainingNetwork (fwd+bwd+accumulate,
        * fused in the compiled graph — they cannot be split host-side). GPIO is
        * low during the surrounding host-side L3 data loading, so each dispatch
@@ -618,7 +729,7 @@ int main(void) {
       WRITE_GPIO(1);
 #endif
       pi_cluster_send_task_to_cl(&cluster_dev, &cluster_task);
-#ifdef POWER_MEASUREMENT
+#if defined(POWER_MEASUREMENT) && (GPIO_PHASE & GPIO_PHASE_TRAIN)
       WRITE_GPIO(0);
 #endif
 
@@ -712,6 +823,19 @@ int main(void) {
            deeploy_prof_acc[0], deeploy_prof_acc[1], deeploy_prof_acc[2],
            deeploy_prof_acc[3], deeploy_prof_acc[4], deeploy_prof_acc[5]);
   }
+
+#ifdef HOLD_AT_END
+  /* Board latency readback. On the evaluation rig the UART delivers nothing, so
+   * the cycle accumulators are read over JTAG. Returning from main issues a
+   * semihosting SYS_EXIT, and openocd (semihosting is enabled by gap9revb.tcl)
+   * quits on it -- before it can halt and read. Disabling semihosting instead
+   * stops the program from running at all. So park here: counters are final,
+   * g_bench_done tells the reader so, and openocd keeps its session. */
+  g_bench_done = 0xB0DEC0DEu;
+  while (1) {
+    pi_time_wait_us(1000000);
+  }
+#endif
 
   return loss_err_count == 0 ? 0 : 1;
 }
