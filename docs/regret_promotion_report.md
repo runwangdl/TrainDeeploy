@@ -3,7 +3,7 @@
 Re-selects the L2-resident (promoted) tensor set for a training step with the
 **regret-aware greedy** of Alg. 1 and reports the **off-chip (L2↔L3) traffic
 saved** on five training networks. The existing `PromoteTensorsToL2` mechanism is
-unchanged — this PR adds an offline analysis (`scripts/regret_promotion.py`) that
+unchanged — `scripts/regret_promotion.py` is an offline analysis that
 re-does only the *selection* and measures the traffic it eliminates.
 
 ## Model

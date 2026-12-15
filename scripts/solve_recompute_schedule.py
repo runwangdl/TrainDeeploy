@@ -20,10 +20,14 @@ is at most 90% of what the same graph needs with nothing recomputed.
 """
 
 import json
+import os
 import sys
 import time
 
-sys.path.insert(0, '/home/agent/UltraTorch')
+# The cost model and schedule replay come from the `ultratorch` package. Point
+# ULTRATORCH_ROOT at a checkout if it is not installed in the environment.
+if os.environ.get('ULTRATORCH_ROOT'):
+    sys.path.insert(0, os.environ['ULTRATORCH_ROOT'])
 
 from ortools.linear_solver import pywraplp
 from ultratorch.checkmate import CostModel, load_onnx, replay_schedule, summarize

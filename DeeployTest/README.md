@@ -24,9 +24,9 @@ pytest -m 'generic and kernels' -v
 To display the tests captured by a given marker or expression, you can use the `--collect-only` flag. For instance, to list the kernel tests on the Siracusa with Neureka platform that are from L2 and single-buffered, you can use `pytest -m 'siracusa_neureka_tiled and kernels and l2 and singlebuffer' -v --collect-only`, which returns:
 
 ```
-platform linux -- Python 3.10.0, pytest-9.0.2, pluggy-1.6.0 -- /usr/scratch/normandie/jungvi/micromamba/envs/deeploy/bin/python3.10
+platform linux -- Python 3.10.0, pytest-9.0.2, pluggy-1.6.0 -- /path/to/envs/deeploy/bin/python3.10
 cachedir: .pytest_cache
-rootdir: /scratch/jungvi/Deeploy/DeeployTest
+rootdir: /path/to/Deeploy/DeeployTest
 configfile: pytest.ini
 plugins: xdist-3.8.0
 collected 378 items / 370 deselected / 8 selected

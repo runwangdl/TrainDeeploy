@@ -16,7 +16,7 @@ import time
 
 N = int(os.environ.get("RING_LINES", "300000"))
 STALL = float(os.environ.get("STALL_SECS", "45"))
-OUT = os.environ.get("RING_OUT", "/scratch/runw/traces/hang.tail")
+OUT = os.environ.get("RING_OUT", "hang.tail")
 fd = sys.stdin.fileno()
 buf = collections.deque(maxlen = N)
 carry = b""
