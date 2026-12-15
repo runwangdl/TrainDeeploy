@@ -135,6 +135,17 @@ L2_SINGLEBUFFER_TRAINING_MODELS = {
     # The frozen conv tokenizer is fully integer (W8A8) and runs the pulp-nn cluster
     # kernels, which need slave_stack 2048; 110000 keeps arena + stacks inside L1.
     "Models/Training/CCT_QLORA_FT/cct_qlorar1_train": [110000],
+    # CCT-1 QLoRA (one Transformer block, int8 backbone + W8A8 tokenizer): the
+    # on-chip strategy of the paper's Fig. 7(c), 0/4 on gvsoc and on the EVK with
+    # the same budgets as CCT_QLORA_FT (l2 1572864, slave stacks 2048).
+    "Models/Training/CCT_1_QLORA_FT/cct1_qlora_train": [110000],
+    # DS-CNN with only the last N weighted layers trainable (paper Fig. 7(b)); the
+    # same on-chip deployment as the full model, 0/4 on gvsoc for every N.
+    "Models/Training/DSCNN_LW/last1_train": [128000],
+    "Models/Training/DSCNN_LW/last2_train": [128000],
+    "Models/Training/DSCNN_LW/last4_train": [128000],
+    "Models/Training/DSCNN_LW/last6_train": [128000],
+    "Models/Training/DSCNN_LW/last8_train": [128000],
 }
 
 # Best-latency deployment of the five paper networks (gvsoc, 8 cores, Errors 0/4, all
@@ -229,6 +240,9 @@ L3_DOUBLEBUFFER_TRAINING_MODELS = {
     "Models/Training/CCT/cct_train": [122000],
     "Models/Training/ResNet8/resnet8_train": [122000],
     "Models/Training/MobileNetV1/mobilenetv1_train": [116000],
+    # CCT-1 with rank-4 LoRA adapters on a frozen FP32 backbone (paper Fig. 7(c),
+    # LoRA-1); 0/4 on gvsoc in this configuration.
+    "Models/Training/CCT_1_LoRA_R1/cct1_lora_train": [122000],
 }
 
 # Training + PromoteTensorsToL2 (singlebuffer). test path ->
@@ -402,6 +416,21 @@ TRAINING_MODEL_OVERRIDES = {
         "promote_headroom_db": 131072,
         "promote_fetch_bytes": "Tests/Models/Training/Autoencoder/autoencoder_train/fetch_bytes.json",
     },
+    **{
+        f"Models/Training/DSCNN_LW/last{n}_train": {
+            "cc_stack": 4096,
+            "slave_stack": 512,
+        } for n in (1, 2, 4, 6, 8)
+    },
+    "Models/Training/CCT_1_LoRA_R1/cct1_lora_train": {
+        "cc_stack": 4096,
+        "slave_stack": 512,
+    },
+    "Models/Training/CCT_1_QLORA_FT/cct1_qlora_train": {
+        "l2": 1572864,  # same reasons as CCT_QLORA_FT
+        "cc_stack": 4096,
+        "slave_stack": 2048,
+    },
     "Models/Training/DSCNN/dscnn_train": {
         # Cluster stacks in L1 rather than L2 (see the ResNet8 entry for the
         # measured effect). The -33.7% figure this comment used to quote was
@@ -569,4 +598,46 @@ L3_LAYERWISE_TRAINING_MODELS = {
     "Models/Training/MobileNetV1_LW/last16_train": [116000],  # 36.60 Mcyc
     "Models/Training/MobileNetV1_LW/last20_train": [116000],  # 39.70 Mcyc
     "Models/Training/MobileNetV1_LW/last24_train": [116000],  # 44.28 Mcyc
+}
+
+# Compiler-mechanism ablation (paper Fig. 5). One common deployment per model: L3 +
+# double buffering at --l2 1024000 with nothing promoted; DS-CNN is L2-resident. The
+# arms, each against the default (memory-minimising schedule, tiled, MiniMalloc):
+#   identity-schedule  --identitySchedule              exporter node order
+#   untiled            -D DEEPLOY_L1_AS_L2=1            one tile, "L1" buffers placed in L2
+#   tetris             --memAllocStrategy TetrisRandom  Deeploy's original allocator
+# The schedule and allocator arms are compared on planned peak memory
+# (deeployStates/memory_alloc.html, --plotMemAlloc), so the test generates and builds
+# them without simulating. The untiled arm is a latency comparison and runs on gvsoc
+# with the loss check; expect 6-20x the cycles of the tiled build. DS-CNN + Tetris
+# needs --l2 4000000 to find a packing at all.
+ABLATION_TRAINING_MODELS = {
+    "Models/Training/Autoencoder/autoencoder_train": {
+        "l1": 122000,
+        "default_mem_level": "L3",
+        "double_buffer": True,
+    },
+    "Models/Training/DSCNN/dscnn_train": {
+        "l1": 128000,
+        "default_mem_level": "L2",
+        "double_buffer": False,
+        "tetris_l2": 4000000,
+    },
+    "Models/Training/ResNet8/resnet8_train": {
+        "l1": 122000,
+        "default_mem_level": "L3",
+        "double_buffer": True,
+        "conv_channels_first": True,
+    },
+    "Models/Training/CCT/cct_train": {
+        "l1": 122000,
+        "default_mem_level": "L3",
+        "double_buffer": True,
+    },
+    "Models/Training/MobileNetV1/mobilenetv1_train": {
+        "l1": 116000,
+        "default_mem_level": "L3",
+        "double_buffer": True,
+        "conv_channels_first": True,
+    },
 }
