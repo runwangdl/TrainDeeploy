@@ -416,7 +416,8 @@ static void run_optimizer_step(void) {
   SET_SLAVE_STACK(opt_task);
 #ifdef POWER_MEASUREMENT
 #if (GPIO_PHASE == 3)
-  GPIO_PHASE_MARK(); /* ticks => the next pulse is the optimizer (mode 3 only) */
+  GPIO_PHASE_MARK(); /* ticks => the next pulse is the optimizer (mode 3 only)
+                      */
 #endif
 #if (GPIO_PHASE & GPIO_PHASE_OPT)
   WRITE_GPIO(1); /* OptimizerNetwork (SGD) dispatch — its own power peak */
