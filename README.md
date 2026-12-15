@@ -8,6 +8,8 @@
 
 </div>
 
+> **TrainDeeploy.** This repository is the on-device training extension of Deeploy. It compiles an ONNX training graph (forward, backward, gradient accumulation and optimizer step) into tiled, memory-planned C code for GAP9 and Siracusa, and keeps all of Deeploy's inference functionality. The training flow is documented in [README_TRAINING.md](README_TRAINING.md); its section [Reproducing the Paper](README_TRAINING.md#reproducing-the-paper) lists, for every figure and table of the paper, the test, command, fixture or script behind it. The GAP9 toolchain is not public; see [README_GAP9.md](README_GAP9.md).
+
 ![PyPI](https://img.shields.io/pypi/v/deeploy-pulp)[![Documentation Status](https://img.shields.io/github/deployments/pulp-platform/Deeploy/github-pages?logo=readthedocs&logoColor=white&label=Docs
 )](https://pulp-platform.github.io/Deeploy/)
 [![CI](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-deeploy.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-deeploy.yml)
