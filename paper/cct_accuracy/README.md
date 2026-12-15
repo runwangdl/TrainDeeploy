@@ -2,7 +2,7 @@
 
 The accuracy numbers behind the fine-tuning ablation table: 50-shot transfer of a
 CIFAR-10-pretrained **CCT-2/3x2** to **MNIST** and **EuroSAT**, for eight strategies
-including QLoRA. 
+including QLoRA.
 
 ## Results
 

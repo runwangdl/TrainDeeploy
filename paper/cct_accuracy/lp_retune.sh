@@ -8,8 +8,8 @@
 set -u
 cd "$(dirname "$0")"
 $HOME/qlora_env/bin/python fewshot.py --ckpt ckpt/cct2_cifar10.pth \
-  --datasets mnist --strategies lp --seeds 30 --seed0 0 --shots 50 --epochs 10 --batch 1 \
-  --optimizer sgd --momentum 0 --lr 3e-1 --lr-full 3e-1 --lr-min 5e-4 --wd 0 \
-  --avg-last 1 --lora-r 4 --lora-alpha 8 --workers 1 --eval-on test \
-  --out results/b1_tuned/mnist_lp.json > logs/lp_retune.log 2>&1
+	--datasets mnist --strategies lp --seeds 30 --seed0 0 --shots 50 --epochs 10 --batch 1 \
+	--optimizer sgd --momentum 0 --lr 3e-1 --lr-full 3e-1 --lr-min 5e-4 --wd 0 \
+	--avg-last 1 --lora-r 4 --lora-alpha 8 --workers 1 --eval-on test \
+	--out results/b1_tuned/mnist_lp.json >logs/lp_retune.log 2>&1
 echo "lp retune done"

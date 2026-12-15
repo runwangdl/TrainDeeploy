@@ -17,7 +17,6 @@ RNG, evaluated on the full test split.
 """
 from __future__ import annotations
 
-import io
 import os
 import zipfile
 from pathlib import Path

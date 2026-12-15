@@ -29,7 +29,7 @@ import sys
 
 import torch
 import torch.nn as nn
-from common import QUANT_STRATEGIES, STRATEGIES, apply_strategy, build
+from common import QUANT_STRATEGIES, apply_strategy, build
 
 MB = 1024.0**2
 LABEL = {
