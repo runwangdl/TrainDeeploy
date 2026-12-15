@@ -1,0 +1,152 @@
+{
+ "eurosat/lp/20": {
+  "lr": "0.003",
+  "epochs": 200,
+  "val": 72.39
+ },
+ "eurosat/lora2/20": {
+  "lr": "0.01",
+  "epochs": 25,
+  "val": 74.0
+ },
+ "eurosat/qlora2/20": {
+  "lr": "0.01",
+  "epochs": 10,
+  "val": 74.1
+ },
+ "eurosat/ft1/20": {
+  "lr": "0.001",
+  "epochs": 25,
+  "val": 74.22
+ },
+ "eurosat/ft2/20": {
+  "lr": "0.0003",
+  "epochs": 50,
+  "val": 76.43
+ },
+ "eurosat/lp/50": {
+  "lr": "0.003",
+  "epochs": 200,
+  "val": 76.83
+ },
+ "eurosat/lora2/50": {
+  "lr": "0.01",
+  "epochs": 10,
+  "val": 79.54
+ },
+ "eurosat/qlora2/50": {
+  "lr": "0.01",
+  "epochs": 10,
+  "val": 79.46
+ },
+ "eurosat/ft1/50": {
+  "lr": "0.003",
+  "epochs": 10,
+  "val": 79.3
+ },
+ "eurosat/ft2/50": {
+  "lr": "0.001",
+  "epochs": 25,
+  "val": 81.36
+ },
+ "eurosat/lp/5": {
+  "lr": "0.01",
+  "epochs": 100,
+  "val": 63.29
+ },
+ "eurosat/lora2/5": {
+  "lr": "0.003",
+  "epochs": 25,
+  "val": 65.36
+ },
+ "eurosat/qlora2/5": {
+  "lr": "0.003",
+  "epochs": 25,
+  "val": 64.92
+ },
+ "eurosat/ft1/5": {
+  "lr": "0.001",
+  "epochs": 50,
+  "val": 65.21
+ },
+ "eurosat/ft2/5": {
+  "lr": "0.001",
+  "epochs": 25,
+  "val": 65.7
+ },
+ "mnist/lp/20": {
+  "lr": "0.01",
+  "epochs": 400,
+  "val": 83.26
+ },
+ "mnist/lora2/20": {
+  "lr": "0.01",
+  "epochs": 200,
+  "val": 89.68
+ },
+ "mnist/qlora2/20": {
+  "lr": "0.01",
+  "epochs": 100,
+  "val": 89.86
+ },
+ "mnist/ft1/20": {
+  "lr": "0.001",
+  "epochs": 100,
+  "val": 87.77
+ },
+ "mnist/ft2/20": {
+  "lr": "0.003",
+  "epochs": 400,
+  "val": 90.3
+ },
+ "mnist/lp/50": {
+  "lr": "0.01",
+  "epochs": 200,
+  "val": 88.0
+ },
+ "mnist/lora2/50": {
+  "lr": "0.01",
+  "epochs": 100,
+  "val": 93.67
+ },
+ "mnist/qlora2/50": {
+  "lr": "0.01",
+  "epochs": 200,
+  "val": 94.24
+ },
+ "mnist/ft1/50": {
+  "lr": "0.003",
+  "epochs": 400,
+  "val": 92.6
+ },
+ "mnist/ft2/50": {
+  "lr": "0.001",
+  "epochs": 200,
+  "val": 94.72
+ },
+ "mnist/lp/5": {
+  "lr": "0.03",
+  "epochs": 400,
+  "val": 59.53
+ },
+ "mnist/lora2/5": {
+  "lr": "0.01",
+  "epochs": 50,
+  "val": 69.45
+ },
+ "mnist/qlora2/5": {
+  "lr": "0.01",
+  "epochs": 200,
+  "val": 70.49
+ },
+ "mnist/ft1/5": {
+  "lr": "0.003",
+  "epochs": 100,
+  "val": 68.92
+ },
+ "mnist/ft2/5": {
+  "lr": "0.003",
+  "epochs": 400,
+  "val": 73.86
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "mnist/full": "0.003",
+ "mnist/lp": "0.1",
+ "mnist/ft1": "0.03",
+ "mnist/lora1": "0.03",
+ "mnist/qlora1": "0.03",
+ "mnist/ft2": "0.03",
+ "mnist/lora2": "0.03",
+ "mnist/qlora2": "0.03",
+ "eurosat/full": "0.003",
+ "eurosat/lp": "0.1",
+ "eurosat/ft1": "0.03",
+ "eurosat/lora1": "0.03",
+ "eurosat/qlora1": "0.03",
+ "eurosat/ft2": "0.01",
+ "eurosat/lora2": "0.03",
+ "eurosat/qlora2": "0.03"
+}

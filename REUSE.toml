@@ -34,3 +34,12 @@ SPDX-License-Identifier = "CC-BY-ND-4.0"
 path = ".vscode/*.json"
 SPDX-FileCopyrightText = "2023 ETH Zurich and University of Bologna"
 SPDX-License-Identifier = "CC-BY-ND-4.0"
+[[annotations]]
+path = "paper/recompute_schedules/**"
+SPDX-FileCopyrightText = "2025 ETH Zurich and University of Bologna"
+SPDX-License-Identifier = "CC-BY-ND-4.0"
+
+[[annotations]]
+path = "paper/cct_accuracy/results/**"
+SPDX-FileCopyrightText = "2025 ETH Zurich and University of Bologna"
+SPDX-License-Identifier = "CC-BY-ND-4.0"
