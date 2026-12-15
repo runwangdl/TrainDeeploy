@@ -133,6 +133,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "experiments: mark test as a parameter-efficient fine-tuning experiment "
         "(channel-wise, QLoRA, LoRA, layerwise)")
+    config.addinivalue_line(
+        "markers", "ablation: mark test as a compiler-mechanism ablation arm of the paper "
+        "(exporter-order schedule, untiled, Tetris allocation)")
     config.addinivalue_line("markers", "wmem: mark test as using Neureka weight memory")
     config.addinivalue_line("markers", "promote: mark test as exercising the L3->L2 tensor promotion pass")
     config.addinivalue_line("markers", "dma: mark test as DMA test")

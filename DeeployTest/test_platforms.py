@@ -13,6 +13,7 @@ from test_gap9_config import KERNEL_TESTS as GAP9_KERNEL_TESTS
 from test_gap9_config import MODEL_TESTS as GAP9_MODEL_TESTS
 from test_gap9_config import TRAIN_KERNEL_TESTS as GAP9_TRAIN_KERNEL_TESTS
 from test_gap9_config import TRAINING_TESTS as GAP9_TRAINING_TESTS
+from test_gap9_tiled_config import ABLATION_TRAINING_MODELS as GAP9_ABLATION_TRAINING_MODELS
 from test_gap9_tiled_config import DEFAULT_CORES as GAP9_TILED_DEFAULT_CORES
 from test_gap9_tiled_config import L2_DOUBLEBUFFER_KERNELS as GAP9_L2_DOUBLEBUFFER_KERNELS
 from test_gap9_tiled_config import L2_DOUBLEBUFFER_MODELS as GAP9_L2_DOUBLEBUFFER_MODELS
@@ -1558,6 +1559,70 @@ def test_gap9_tiled_training_layerwise(test_params, deeploy_test_dir, toolchain,
         training_conv_channels_first = overrides.get("conv_channels_first", False),
     )
     run_and_assert_test(test_name, config, skipgen, skipsim)
+
+
+@pytest.mark.gap9_tiled
+@pytest.mark.training
+@pytest.mark.ablation
+@pytest.mark.parametrize("arm", ["identity-schedule", "untiled", "tetris"])
+@pytest.mark.parametrize("test_name", list(GAP9_ABLATION_TRAINING_MODELS.keys()))
+def test_gap9_tiled_training_ablation(test_name, arm, deeploy_test_dir, toolchain, toolchain_dir, cmake_args, skipgen,
+                                      skipsim) -> None:
+    """Compiler-mechanism ablation arms of the paper (see ABLATION_TRAINING_MODELS).
+
+    identity-schedule and tetris are compared on the planned peak memory, so they are
+    generated and built with --plotMemAlloc and not simulated; untiled is a latency
+    comparison and runs on gvsoc with the loss check.
+    """
+    arm_config = GAP9_ABLATION_TRAINING_MODELS[test_name]
+    overrides = GAP9_TRAINING_MODEL_OVERRIDES.get(test_name, {})
+    gap9_cmake_args = cmake_args + [f"NUM_CORES={GAP9_TILED_DEFAULT_CORES}"]
+    cc_stack = overrides.get("cc_stack")
+    if cc_stack is not None:
+        gap9_cmake_args = gap9_cmake_args + [f"CC_STACK_SIZE={cc_stack}"]
+    slave_stack = overrides.get("slave_stack")
+    if slave_stack is not None:
+        gap9_cmake_args = gap9_cmake_args + [f"SLAVESTACKSIZE={slave_stack}"]
+
+    gen_args = []
+    mem_alloc_strategy = "MiniMalloc"
+    l2 = 1024000
+    simulate = False
+    if arm == "identity-schedule":
+        gen_args.append("--identitySchedule")
+    elif arm == "tetris":
+        mem_alloc_strategy = "TetrisRandom"
+        l2 = arm_config.get("tetris_l2", l2)
+    else:
+        # Untiled baseline: one tile per operator, the buffers the tiler places in L1
+        # are allocated in L2 and the cluster computes from there (DEEPLOY_L1_AS_L2
+        # in DeeployTest/CMakeLists.txt).
+        gap9_cmake_args = gap9_cmake_args + ["DEEPLOY_L1_AS_L2=1"]
+        simulate = True
+
+    config = create_test_config(
+        test_name = test_name,
+        platform = "GAP9",
+        simulator = "gvsoc",
+        deeploy_test_dir = deeploy_test_dir,
+        toolchain = toolchain,
+        toolchain_dir = toolchain_dir,
+        cmake_args = gap9_cmake_args,
+        tiling = True,
+        cores = GAP9_TILED_DEFAULT_CORES,
+        l1 = arm_config["l1"],
+        l2 = l2,
+        default_mem_level = arm_config["default_mem_level"],
+        double_buffer = arm_config["double_buffer"],
+        mem_alloc_strategy = mem_alloc_strategy,
+        plot_mem_alloc = not simulate,
+        training = True,
+        training_num_data_inputs = overrides.get("num_data_inputs"),
+        training_tolerance = overrides.get("tolerance"),
+        training_conv_channels_first = arm_config.get("conv_channels_first", False),
+        gen_args = gen_args,
+    )
+    run_and_assert_test(test_name, config, skipgen, skipsim or not simulate)
 
 
 @pytest.mark.gap9_tiled

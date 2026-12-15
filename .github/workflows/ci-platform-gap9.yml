@@ -97,6 +97,17 @@ jobs:
       docker-image: ${{ needs.select-env.outputs.image }}
       pytest-markers: "gap9_tiled and training and experiments"
 
+  # Compiler-mechanism ablation arms of the paper (exporter-order schedule, untiled
+  # DEEPLOY_L1_AS_L2 build, Tetris allocation) on the five benchmark models. Its own
+  # job: the untiled arm simulates 6-20x the cycles of the tiled deployment.
+  gap9-training-ablation:
+    needs: select-env
+    uses: ./.github/workflows/_runner-gap9-tiled.yml
+    with:
+      runner: ${{ needs.select-env.outputs.runner }}
+      docker-image: ${{ needs.select-env.outputs.image }}
+      pytest-markers: "gap9_tiled and training and ablation"
+
   gap9-training-tiled-l3-recompute:
     needs: select-env
     uses: ./.github/workflows/_runner-gap9-tiled.yml
