@@ -2,107 +2,107 @@
 
   <img src="docs/_static/DeeployLogoGreen.svg" alt="Logo" width="300">
 
-# Deeploy: DNN Compiler for Heterogeneous SoCs
+# TrainDeeploy: On-Device Training Compiler for Heterogeneous Ultra-Low-Power SoCs
 
-**[Inference (this page)](README.md) · [On-Device Training](README_TRAINING.md)**
+**[Overview (this page)](README.md) · [On-Device Training](README_TRAINING.md) · [Reproducing the Paper](README_TRAINING.md#reproducing-the-paper) · [GAP9 Setup](README_GAP9.md)**
 
 </div>
 
-> **TrainDeeploy.** This repository is the on-device training extension of Deeploy. It compiles an ONNX training graph (forward, backward, gradient accumulation and optimizer step) into tiled, memory-planned C code for GAP9 and Siracusa, and keeps all of Deeploy's inference functionality. The training flow is documented in [README_TRAINING.md](README_TRAINING.md); its section [Reproducing the Paper](README_TRAINING.md#reproducing-the-paper) lists, for every figure and table of the paper, the test, command, fixture or script behind it. The GAP9 toolchain is not public; see [README_GAP9.md](README_GAP9.md).
-
-![PyPI](https://img.shields.io/pypi/v/deeploy-pulp)[![Documentation Status](https://img.shields.io/github/deployments/pulp-platform/Deeploy/github-pages?logo=readthedocs&logoColor=white&label=Docs
-)](https://pulp-platform.github.io/Deeploy/)
-[![CI](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-deeploy.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-deeploy.yml)
-[![Deeploy Docker](https://github.com/pulp-platform/Deeploy/actions/workflows/docker-build-deeploy.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/docker-build-deeploy.yml)
-[![GitHub last commit](https://img.shields.io/github/last-commit/pulp-platform/Deeploy)](#)
+[![CI • GAP9](https://github.com/runwangdl/TrainDeeploy/actions/workflows/ci-platform-gap9.yml/badge.svg?branch=devel)](https://github.com/runwangdl/TrainDeeploy/actions/workflows/ci-platform-gap9.yml)
+[![CI • Siracusa](https://github.com/runwangdl/TrainDeeploy/actions/workflows/ci-platform-siracusa.yml/badge.svg?branch=devel)](https://github.com/runwangdl/TrainDeeploy/actions/workflows/ci-platform-siracusa.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 ![](https://img.shields.io/badge/Provided_by_PULP_Platform-24AF4B)
 
-Deeploy is an ONNX-to-C compiler that generates low-level optimized C Code for multi-cluster, heterogeneous SoCs. Its goal is to enable configurable deployment flows from a bottom-up compiler perspective, modeling target hardware in a fine-grained and modular manner.
+TrainDeeploy compiles an ONNX training graph (forward pass, backward pass, gradient accumulation and optimizer step) into tiled, memory-planned C code for multi-core RISC-V microcontrollers with a multi-level memory hierarchy. It extends the [Deeploy](https://github.com/pulp-platform/Deeploy) inference compiler and keeps all of Deeploy's inference functionality. The evaluation target is GAP9 (8 RISC-V cores, 128 KB L1, 1.5 MB L2, 8 MB off-chip RAM); Siracusa is supported in GVSoC with a public toolchain.
 
-Deeploy is developed as part of the PULP project, a joint effort between ETH Zurich and the University of Bologna.
+TrainDeeploy is developed as part of the PULP project, a joint effort between ETH Zurich and the University of Bologna.
 
-## Documentation & Tutorials
+## The Paper and Where Its Experiments Are
 
-You can find the documentation at the following links:
-- [Devel Branch Docs](https://pulp-platform.github.io/Deeploy/branch/devel/)
-- [Main Branch Docs](https://pulp-platform.github.io/Deeploy/)
+This repository accompanies *TrainDeeploy: A Compiler Framework for Hardware-Accelerated On-Device Training on Heterogeneous Ultra-Low-Power SoCs* (submitted to IEEE Transactions on Computers). Every number in the paper comes from a test, a runner flag, a fixture or a script in this tree; the full per-figure table with the exact commands is in [README_TRAINING.md, Reproducing the Paper](README_TRAINING.md#reproducing-the-paper). In short:
 
-A DeepWiki generated documentation is availabe [here](https://deepwiki.com/pulp-platform/Deeploy).
+| Paper | Where |
+|---|---|
+| Fig. 4: end-to-end training of DS-CNN, ResNet-8, Autoencoder, MobileNetV1 and CCT-2 (latency, memory, power, energy) | The GAP9 CI jobs `gap9-training-tiled-l2-singlebuffer` and `gap9-training-tiled-promote-doublebuffer` are the deployed configurations; the same builds run on the board with `-s board` |
+| Fig. 5: ablation of scheduling, tiling, promotion and allocation | `--identitySchedule`, `-D DEEPLOY_L1_AS_L2=1`, the promote vs. no-promote jobs, `--memAllocStrategy TetrisRandom`; CI job `gap9-training-ablation` |
+| Fig. 6: memory occupancy over the schedule | `--plotMemAlloc` |
+| Fig. 7(a): gradient checkpointing | `--recomputeSchedule` with the schedules in [`paper/recompute_schedules/`](paper/recompute_schedules/); solver in `DeeployTest/tools/checkmate/` |
+| Fig. 7(b): trainable depth of the CNNs | Fixtures `DSCNN_LW`, `ResNet8_LW`, `MobileNetV1_LW`; CI jobs `gap9-training-experiments` and `gap9-training-tiled-l2-singlebuffer` |
+| Fig. 7(c): fine-tuning strategies for CCT-2 (FT, LoRA, QLoRA on one or two blocks) | Fixtures `CCT`, `CCT_1`, `CCT_LoRA_R1`, `CCT_1_LoRA_R1`, `CCT_QLORA_FT`, `CCT_1_QLORA_FT`, all in CI |
+| Table III: 50-shot transfer accuracy of those strategies | [`paper/cct_accuracy/`](paper/cct_accuracy/) |
 
-## Getting started
+All training fixtures (ONNX training graph, optimizer graph, inputs and reference losses) are under `DeeployTest/Tests/Models/Training/`. The per-model budgets the paper used are in `DeeployTest/test_gap9_tiled_config.py`, with the measured cycle counts in the comments next to them. What is not in the repository: the GAP9 SDK (see [README_GAP9.md](README_GAP9.md)), the host-side flashing and power-analyser scripts, and the plotting scripts.
+
+## What TrainDeeploy Adds to Deeploy
+
+| Component | Where to look |
+|---|---|
+| Training and optimizer network code generation | `DeeployTest/testMVPTraining.py`, `DeeployTest/testMVPOptimizer.py`, `DeeployTest/testUtils/codeGenerateTraining.py` |
+| Memory-minimising scheduling of the training graph | `DeeployTest/testMVPTraining.py` |
+| Tiling of backward operators (ConvGrad, MaxPoolGrad, gradient accumulator, SGD, ...) | `Deeploy/Targets/PULPOpen/TileConstraints/`, `Deeploy/Targets/GAP9/` |
+| Tensor promotion from L3 to L2 | `Deeploy/MemoryLevelExtension/OptimizationPasses/MemoryLevelAnnotationPasses.py`, `scripts/regret_promotion.py`, [`docs/regret_promotion_report.md`](docs/regret_promotion_report.md) |
+| Static memory allocation (MiniMalloc and Tetris) | `Deeploy/TilingExtension/MemoryScheduler.py`, `Deeploy/TilingExtension/TilerExtension.py` |
+| Gradient checkpointing (schedule solver and replay) | `DeeployTest/tools/checkmate/`, `scripts/solve_recompute_schedule.py`, [`docs/gradient_checkpointing.md`](docs/gradient_checkpointing.md) |
+| Backward and optimizer kernels | `TargetLibraries/PULPOpen/src/`, `TargetLibraries/GAP9/inc/kernel/`, `TargetLibraries/PULPOpen/third_party/pulp-trainlib` |
+| Training harness for GVSoC and the GAP9 board, with power-measurement hooks | `DeeployTest/Platforms/GAP9/src/deeploytraintest.c`, `cmake/gap9/` |
+| Training test fixtures (ONNX graphs and reference losses) | `DeeployTest/Tests/Models/Training/` |
+| Test and CI configuration | `DeeployTest/test_gap9_tiled_config.py`, `DeeployTest/test_siracusa_tiled_config.py`, `DeeployTest/test_platforms.py`, `.github/workflows/ci-platform-gap9.yml` |
+
+The training graphs and reference values are exported with [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy).
+
+## Getting Started
 
 Download the repository and its submodules:
 ```
-git clone https://github.com/pulp-platform/Deeploy.git && cd Deeploy
+git clone https://github.com/runwangdl/TrainDeeploy.git && cd TrainDeeploy
 git submodule update --init --recursive
 ```
 
-Installing Deeploy is as simple as running:
+Running the generated code requires the toolchains and simulators of the target platform. The Deeploy Docker image ships them for all platforms except GAP9:
 ```
-pip install -e .
+docker pull ghcr.io/pulp-platform/deeploy:devel
+docker run -it --name traindeeploy -v $(pwd):/app/Deeploy ghcr.io/pulp-platform/deeploy:devel
 ```
-However, to run the code generated by Deeploy on a certain target, you need the toolchains and the simulators associated with this platform.
-
-We provide a Docker container where Deeploy works Out-of-the-Box (*i.e.* with all the dependencies pre-installed). To pull the docker image, run:
-```
-docker pull ghcr.io/pulp-platform/deeploy:main
-```
-Then you can create and start the container in interactive mode with:
-```
-docker run -it --name deeploy_main -v $(pwd):/app/Deeploy ghcr.io/pulp-platform/deeploy:main
-```
-Install Deeploy inside the container in editable mode:
+Inside the container, install the package in editable mode:
 ```
 cd Deeploy
 pip install -e .
 ```
-Congratulations, you installed Deeploy and its dependencies! Now, to test your installation let's run one simple test on each platform with the following commands:
+
+To check the installation, compile and simulate four training steps of ResNet-8 on Siracusa (GVSoC):
 ```
 cd DeeployTest
-python deeployRunner_generic.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_cortexm.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_mempool.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_snitch.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_tiled_snitch.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_siracusa.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_tiled_siracusa.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_tiled_siracusa_w_neureka.py -t ./Tests/Kernels/Integer/Add/Regular
-python deeployRunner_softhier.py -t ./Tests/Kernels/Integer/Add/Regular --toolchain=GCC
-python deeployRunner_chimera.py -t ./Tests/Kernels/Integer/Add/Regular
+python deeployTrainingRunner_tiled_siracusa.py \
+    -t Tests/Models/Training/ResNet8/resnet8_train \
+    --cores 8 --l1 128000 --l2 2000000 --defaultMemLevel L3
 ```
+The runner generates C code under `DeeployTest/TEST_SIRACUSA/`, builds it, runs it in GVSoC, and compares the per-step loss with the reference stored next to the ONNX graph. The GAP9 flow is the same with `deeployTrainingRunner_tiled_gap9.py` inside the GAP9 container; see [Training on GAP9](README_TRAINING.md#training-on-gap9).
 
-To restart and connect to the container, run:
-```
-docker start -i deeploy_main
-cd Deeploy
-```
+## Supported Training Targets
 
-You can find the ONNX file in `DeeployTest/Tests/Kernels/Integer/Add/Regular`, to visualize it, you can use [Netron](https://netron.app/). You can also find the generated code for the platform X in `TEST_X` in `DeeployTest` and you should notice that the generated code for the `Add` test is very simple. However, this gets more complex when you add tiling. Let's generate the code for a single layer but using tiling this time:
-```
-python deeployRunner_tiled_siracusa.py -t Tests/Kernels/Integer/MatMul/Regular --cores=8 --l1=16000
-```
-Now you can open the generated code in `DeeployTest/TEST_SIRACUSA/Tests/testMatMul/Network.c` and see how we executed a tiled layer.
+| Platform | Simulator / Hardware | Toolchain availability |
+|---|---|---|
+| **GAP9** | GVSoC and the GAP9 evaluation kit | The GAP9 SDK is not publicly distributed; see [README_GAP9.md](README_GAP9.md) |
+| **Siracusa** | [GVSoC](https://github.com/gvsoc/gvsoc) | Public, included in the Deeploy Docker image |
 
-## Supported Platforms
-
-| **Platform**           | **Hardware**                                                                                     | **Simulator**                                                  | **CI Status**
-| ---------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ---------------
-| **Generic CPU**        | Your laptop CPU :)                                                                               | Host                                                           | [![CI • Generic](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-generic.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-generic.yml)
-| **CortexM Processors** | [Documentation](https://www.arm.com/products/silicon-ip-cpu/cortex-m/cortex-m4)                  | [QEMU](https://www.qemu.org/)                                  | [![CI • Cortex-M](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-cortexm.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-cortexm.yml)
-| **MemPool + ITA**      | [Mempool paper](https://arxiv.org/abs/2303.17742), [ITA paper](https://arxiv.org/abs/2307.03493) | [Banshee](https://github.com/pulp-platform/banshee)            | [![CI • Mempool](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-mempool.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-mempool.yml)
-| **Siracusa**           | [Siracusa paper](https://arxiv.org/abs/2312.14750)                                               | [GVSoC](https://github.com/gvsoc/gvsoc)                        | [![CI • Siracusa](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa.yml) [![CI • Siracusa (Tiled)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa-tiled.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa-tiled.yml) [![CI • Siracusa + Neureka (Tiled)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa-neureka-tiled.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-siracusa-neureka-tiled.yml)
-| **Snitch Cluster**     | [Snitch paper](https://arxiv.org/abs/2002.10143)                                                 | [GVSoC](https://github.com/gvsoc/gvsoc)                        | [![CI • Snitch](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-snitch.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-snitch.yml) [![CI • Snitch (Tiled)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-snitch-tiled.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-snitch-tiled.yml)
-| **SoftHier**           | [Repo](https://github.com/gvsoc/gvsoc/tree/soft_hier_release)                                    | [GVSoC](https://github.com/gvsoc/gvsoc/tree/soft_hier_release) | [![CI • SoftHier](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-softhier.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-softhier.yml)
-| **Chimera**            | [Repo](https://github.com/pulp-platform/chimera)                                                 | [GVSoC](https://github.com/gvsoc/gvsoc)                        | [![CI • Chimera](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-chimera.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-chimera.yml)
-| **GAP9**            | [Repo](https://github.com/pulp-platform/gap-sdk)                                                 | [GVSoC](https://github.com/pulp-platform/gap-sdk)                        | [![CI • GAP9](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-gap9.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-gap9.yml) [![CI • GAP9 (Tiled)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-gap9-tiled.yml/badge.svg)](https://github.com/pulp-platform/Deeploy/actions/workflows/ci-platform-gap9-tiled.yml)
-
+Inference is supported on every platform of upstream Deeploy (Generic, Cortex-M, MemPool, Siracusa, Snitch, SoftHier, Chimera, GAP9). See the [Deeploy documentation](https://pulp-platform.github.io/Deeploy/) for the inference flow and tutorials.
 
 ## Publications
 
-If you use Deeploy in your work or research, you can cite us with:
+If you use TrainDeeploy in your work or research, please cite:
 
-### ESWEEK 2024: Deeploy: Enabling Energy-Efficient Deployment of Small Language Models On Heterogeneous Microcontrollers
+```
+@inproceedings{wang2026traindeeploy,
+  title = {{TrainDeeploy}: Hardware-Accelerated Parameter-Efficient Fine-Tuning of Small Transformer Models at the Extreme Edge},
+  author = {Wang, Run and Jung, Victor J. B. and Wiese, Philip and Conti, Francesco and Burrello, Alessio and Benini, Luca},
+  booktitle = {Proc. Design, Automation and Test in Europe Conference (DATE)},
+  year = {2026},
+  doi = {10.23919/DATE69613.2026.11539322},
+}
+```
+
+TrainDeeploy builds on Deeploy:
+
 ```
 @article{schererDeeployEnablingEnergyEfficient2024,
   title = {Deeploy: {{Enabling Energy-Efficient Deployment}} of {{Small Language Models}} on {{Heterogeneous Microcontrollers}}},
@@ -118,21 +118,6 @@ If you use Deeploy in your work or research, you can cite us with:
   doi = {10.1109/TCAD.2024.3443718},
 }
 ```
-The preprint is available on arXiv @ [arXiv:2408.04413](https://arxiv.org/abs/2408.04413).
-
-### IEEE Design & Test: Toward Attention-based TinyML: A Heterogeneous Accelerated Architecture and Automated Deployment Flow
-```
-@article{WieseTowardAttentionBasedTinyML2025,
-  author={Wiese, Philip and İslamoğlu, Gamze and Scherer, Moritz and Macan, Luka and Jung, Victor J.B. and Burrello, Alessio and Conti, Francesco and Benini, Luca},
-  journal={IEEE Design & Test},
-  title={Toward Attention-based TinyML: A Heterogeneous Accelerated Architecture and Automated Deployment Flow},
-  year={2025},
-  pages={1-1},
-  keywords={Tiny machine learning;Transformers;Memory management;Hardware acceleration;Bandwidth;Registers;Software;Engines;Energy efficiency;Computational modeling;Neural Networks;TinyML;Deployment;Transformers;Accelerators},
-  doi={10.1109/MDAT.2025.3527371}}
-
-```
-The preprint is available on arXiv @ [arXiv:2408.02473](https://arxiv.org/abs/2408.02473).
 
 ## License
 All licenses used in this repository are listed under the `LICENSES` folder. Unless specified otherwise in the respective file headers, all code checked into this repository is made available under a permissive license.
