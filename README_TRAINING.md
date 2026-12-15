@@ -171,7 +171,7 @@ Every run prints `Errors: N out of M` (the per-step loss check against the refer
 
 ## Reproducing the Paper
 
-All evaluation in the paper is on GAP9 (GVSoC for memory and cycle counts, the GAP9 evaluation kit for the reported latencies, and a Nordic PPK2 for power). This section lists, per figure and table, the test, command or fixture that produced it. Commands are run from `DeeployTest/` inside the GAP9 container. Each configuration shares the base flags of its model:
+All evaluation in the paper is on GAP9 (GVSoC for memory and cycle counts, the GAP9 evaluation kit for the reported latencies, and a Nordic PPK2 for power). The training graphs themselves (Section IV, Fig. 2) are built by [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy), a separate repository; the exported graphs are committed here as fixtures, and [Test Artifacts](#test-artifacts) and [`paper/fixture_export/`](paper/fixture_export/) say how to regenerate them. This section lists, per figure and table, the test, command or fixture that produced it. Commands are run from `DeeployTest/` inside the GAP9 container. Each configuration shares the base flags of its model:
 
 ```bash
 AE="-t Tests/Models/Training/Autoencoder/autoencoder_train --cores 8 --l1 122000 --l2 1024000 --defaultMemLevel L3 --doublebuffer -D CC_STACK_SIZE=4096 -D SLAVESTACKSIZE=512"
@@ -194,7 +194,7 @@ Runs of the same fixture share a generated-code directory, so run them one at a 
 | Fig. 5(d) | Allocation: peak memory, Tetris vs. MiniMalloc | `--memAllocStrategy TetrisRandom` against the default, same deployment as Fig. 5(a), e.g. `python deeployTrainingRunner_tiled_gap9.py $CC --plotMemAlloc --skipsim --memAllocStrategy TetrisRandom`. DS-CNN needs `--l2 4000000` for Tetris to find a packing. CI: `test_gap9_tiled_training_ablation[...-tetris]` |
 | Fig. 6 | Memory occupancy over the schedule, ResNet-8 (on-chip) and CCT-2 (L3 + promotion) | `--plotMemAlloc` on the Fig. 4 deployments of the two models; the figure is drawn from `deeployStates/memory_alloc.html` |
 | Fig. 7(a) | Gradient checkpointing: latency vs. peak memory over verified schedules | `--recomputeSchedule <json>` with the schedules in [`paper/recompute_schedules/`](paper/recompute_schedules/) on the deployed configuration of each model: ResNet-8 `$RN --recomputeSchedule ../paper/recompute_schedules/resnet8/rn8_m350.json`; MobileNetV1 and CCT-2 on their promoted double-buffered deployment, where the fetch bytes are harvested first because recompute clones are new tensors (`DEEPLOY_FETCH_HARVEST=fetch.json python deeployTrainingRunner_tiled_gap9.py $MB --skipsim --recomputeSchedule <json>`, then the same command without `--skipsim` and with `--promoteToL2 --promoteToL2Strategy traffic-per-peak --promoteToL2Headroom 500000 --promoteToL2FetchBytes fetch.json`; CCT-2 uses headroom 420000 and the `gen_args` of its `TRAINING_MODEL_OVERRIDES` entry). The harness prints `[Recompute] ... recompute clones`; a point without that line did not replay. CI replays one schedule per model in `test_gap9_tiled_training_l3_recompute`. Solving new schedules: `DeeployTest/tools/checkmate/` and `scripts/solve_recompute_schedule.py`; schedules are tied to the graph they were solved on ([`docs/gradient_checkpointing.md`](docs/gradient_checkpointing.md)) |
-| Fig. 7(b) | Trainable depth of the CNNs: last N weighted layers trainable | Fixtures `DSCNN_LW`, `ResNet8_LW` and `MobileNetV1_LW` in `DeeployTest/Tests/Models/Training/` (exported with Onnx4Deeploy's `last_n` option). The figure runs each on its model's Fig. 4 deployment (`$DS`, `$RN`, `$MB` with the fixture path substituted). CI: DS-CNN in `test_gap9_tiled_training_l2_singlebuffer`; ResNet-8 and MobileNetV1 in `test_gap9_tiled_training_layerwise`, which uses the plain L3 single-buffer deployment rather than the figure's |
+| Fig. 7(b) | Trainable depth of the CNNs: last N weighted layers trainable | Fixtures `DSCNN_LW`, `ResNet8_LW` and `MobileNetV1_LW` in `DeeployTest/Tests/Models/Training/` (origin in [`paper/fixture_export/`](paper/fixture_export/)). The figure runs each on its model's Fig. 4 deployment (`$DS`, `$RN`, `$MB` with the fixture path substituted). CI: DS-CNN in `test_gap9_tiled_training_l2_singlebuffer`; ResNet-8 and MobileNetV1 in `test_gap9_tiled_training_layerwise`, which uses the plain L3 single-buffer deployment rather than the figure's |
 | Fig. 7(c) | Fine-tuning strategies for CCT-2: peak memory and board latency | FT-2 `CCT`, FT-1 `CCT_1`, LoRA-2 `CCT_LoRA_R1`, LoRA-1 `CCT_1_LoRA_R1`: the `$CC` deployment with `--promoteToL2 --promoteToL2Strategy traffic-per-peak --promoteToL2Headroom 420000 --promoteToL2AliasGroups --promoteToL2OptimizerTraffic --promoteToL2SkipOpsKeep=BatchNormInternal,BatchNormalizationGrad --promoteToL2FetchBytes <harvested json>`, built with `-s board` for the latencies. QLoRA-2 `CCT_QLORA_FT` and QLoRA-1 `CCT_1_QLORA_FT` run on-chip: `--l1 110000 --l2 1572864 --defaultMemLevel L2 -D CC_STACK_SIZE=4096 -D SLAVESTACKSIZE=2048`. CI covers every fixture: `CCT` in all L3 jobs, `CCT_1` and `CCT_LoRA_R1` in `test_gap9_tiled_training_l3_singlebuffer`, `CCT_1_LoRA_R1` in `test_gap9_tiled_training_l3_doublebuffer`, both QLoRA fixtures in `test_gap9_tiled_training_l2_singlebuffer` |
 | Table III | 50-shot transfer accuracy of the CCT-2 fine-tuning strategies | [`paper/cct_accuracy/`](paper/cct_accuracy/): PyTorch training scripts, the per-run results (`results/runs.csv`, `results/sweeps.csv`) and `tables.py`, which regenerates the table from them. Needs a GPU to rerun |
 
@@ -219,12 +219,18 @@ Tests/Models/Training/<model_name>/<test_name>/
     outputs.npz       # updated weight reference (optional)
 ```
 
-Artifacts are generated by [Onnx4Deeploy](https://github.com/runwangdl/Onnx4Deeploy). To regenerate CCT-LoRA artifacts for 4 steps with gradient accumulation over 2 mini-batches:
+### Onnx4Deeploy, the training-graph frontend
+
+The fixtures are produced by [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy), which implements Section IV of the paper: it builds the PyTorch model, applies the strategies that change the forward graph (LoRA adapters, frozen layers, the INT8 backbone of QLoRA), differentiates the graph with onnxruntime-training, and applies the training-aware rewrites of Fig. 2 (splitting fused gradient operators, inserting the gradient accumulator, emitting the optimizer graph). TrainDeeploy starts from its output; constant folding, lowering, scheduling, tiling, promotion and allocation happen here. Onnx4Deeploy pins `onnxruntime-training==1.19.2`, which ships only for x86_64 Linux.
 
 ```bash
-cd /path/to/Onnx4Deeploy
-python3 Onnx4Deeploy.py -model CCT -mode train --use-lora --n-batches 4 --n-accum 2
+cd /path/to/Onnx4Deeploy          # branch devel for the MLPerf Tiny models
+python3 Onnx4Deeploy.py -model ResNet8 -mode train --n-batches 4
+python3 Onnx4Deeploy.py -model CCT -mode train --training-strategy no_tokenizer --n-batches 4   # FT-2
+python3 Onnx4Deeploy.py -model CCT -mode train --use-lora --lora-r 4 --n-batches 4             # LoRA-2
 ```
+
+The CCT strategies of the paper (one-block variants, FFN adapters, QLoRA with the integer tokenizer) were exported from Onnx4Deeploy's branch `feat/cct-advanced-strategies` (PR #25) with the scripts in [`paper/fixture_export/`](paper/fixture_export/), which also documents the QLoRA post-processing and the origin of the layer-wise fixtures.
 
 ---
 

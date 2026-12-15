@@ -30,6 +30,7 @@ This repository accompanies *TrainDeeploy: A Compiler Framework for Hardware-Acc
 | Fig. 7(b): trainable depth of the CNNs | Fixtures `DSCNN_LW`, `ResNet8_LW`, `MobileNetV1_LW`; CI jobs `gap9-training-experiments` and `gap9-training-tiled-l2-singlebuffer` |
 | Fig. 7(c): fine-tuning strategies for CCT-2 (FT, LoRA, QLoRA on one or two blocks) | Fixtures `CCT`, `CCT_1`, `CCT_LoRA_R1`, `CCT_1_LoRA_R1`, `CCT_QLORA_FT`, `CCT_1_QLORA_FT`, all in CI |
 | Table III: 50-shot transfer accuracy of those strategies | [`paper/cct_accuracy/`](paper/cct_accuracy/) |
+| Section IV, Fig. 2: training-graph construction (ORT autodiff, ConvGrad split, LoRA injection, gradient accumulation, INT8 backbone export) | [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy), a separate repository; its output is committed here as the fixtures under `DeeployTest/Tests/Models/Training/`, with the export commands in [`paper/fixture_export/`](paper/fixture_export/) |
 
 All training fixtures (ONNX training graph, optimizer graph, inputs and reference losses) are under `DeeployTest/Tests/Models/Training/`. The per-model budgets the paper used are in `DeeployTest/test_gap9_tiled_config.py`, with the measured cycle counts in the comments next to them. What is not in the repository: the GAP9 SDK (see [README_GAP9.md](README_GAP9.md)), the host-side flashing and power-analyser scripts, and the plotting scripts.
 
@@ -48,7 +49,7 @@ All training fixtures (ONNX training graph, optimizer graph, inputs and referenc
 | Training test fixtures (ONNX graphs and reference losses) | `DeeployTest/Tests/Models/Training/` |
 | Test and CI configuration | `DeeployTest/test_gap9_tiled_config.py`, `DeeployTest/test_siracusa_tiled_config.py`, `DeeployTest/test_platforms.py`, `.github/workflows/ci-platform-gap9.yml` |
 
-The training graphs and reference values are exported with [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy).
+The training graphs and reference values are exported with [Onnx4Deeploy](https://github.com/pulp-platform/Onnx4Deeploy), the frontend of Section IV of the paper (automatic differentiation with onnxruntime-training and the training-aware graph rewrites); TrainDeeploy consumes its ONNX output. See [Test Artifacts](README_TRAINING.md#test-artifacts).
 
 ## Getting Started
 
