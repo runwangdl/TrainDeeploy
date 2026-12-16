@@ -95,8 +95,12 @@ class PromoteTensorsToL2(SequentialPass):
                                 buffer on 1 MB L2 configurations; raise it if minimalloc fails
                                 with "capacity of N bytes" where N is too small for the actual
                                 arena peak demand.
-        strategy:               One of 'cycle-aware' (default), 'greedy-score',
-                                'knapsack-ratio', 'smallest', 'largest', 'random'.
+        strategy:               One of 'cycle-aware' (default), 'traffic-per-peak',
+                                'ilp', 'greedy-score', 'knapsack-ratio', 'smallest',
+                                'largest', 'random'. 'ilp' solves the live-sum
+                                relaxation of the residency problem exactly (HiGHS via
+                                scipy) and reports how far 'traffic-per-peak' is from
+                                that optimum; it is the oracle, not the default.
         includeActivations:     If True, also promote VariableBuffers (activations) from
                                 localObjects, not just ConstantBuffers from globalObjects.
         maxBufferBytes:         Skip buffers larger than this; 0 means no cap.
@@ -256,6 +260,102 @@ class PromoteTensorsToL2(SequentialPass):
             if live > peak:
                 peak = live
         return peak
+
+    @staticmethod
+    def _solveResidencyILP(pool, var_blocks, T, fixed_prior, budget, isFlat, greedySaved = None):
+        """Exact optimum of the live-sum relaxation of the residency problem.
+
+        The same problem the traffic-per-peak greedy approximates, written as an
+        integer program and handed to HiGHS (scipy.optimize.milp):
+
+            max  sum_i Q_i x_i                        x_i in {0, 1}
+            s.t. fixed + sum_{i flat} s_i x_i
+                       + sum_{i var, step in [lo_i, hi_i]} s_i x_i <= budget - profile[step]
+
+        one row per schedule step, with Q_i = acc_i * s_i the off-chip traffic the
+        tensor's residency removes and profile[] the live bytes of what is at L2
+        already. Rows that repeat are merged, so the matrix has as many rows as
+        there are distinct live sets. The constraint is the sweep-line bound, not
+        MiniMalloc, so the solution is a *bound* on what any placement under this
+        cost model can save; tile() still runs MiniMalloc on it, and a packing that
+        fails there fails the build, exactly as a greedy choice would. Returns the
+        same (chosen, savedQ, blocks, constUsed) tuple the greedy planner returns.
+        """
+        import os as _os
+        import time as _time
+
+        import numpy as _np
+        try:
+            from scipy.optimize import Bounds, LinearConstraint, milp
+        except ImportError as e:  # pragma: no cover - scipy >= 1.9 ships milp
+            raise RuntimeError("--promoteToL2Strategy ilp needs scipy.optimize.milp (scipy >= 1.9)") from e
+
+        items = [c for c in pool if c[3] * c[2] > 0]
+        blocks = list(var_blocks)
+        if not items:
+            return [], 0, blocks, 0
+        T = max(int(T), 1)
+        profile = _np.zeros(T, dtype = _np.int64)
+        for sz, (lo, hi) in var_blocks:
+            profile[lo:hi + 1] += sz
+        rhs = (budget - fixed_prior - profile).astype(_np.float64)
+
+        n = len(items)
+        A = _np.zeros((T, n), dtype = _np.float64)
+        for j, (_nm, bf, sz, _acc, lt) in enumerate(items):
+            if isFlat(bf, lt):
+                A[:, j] = sz
+            else:
+                A[lt[0]:lt[1] + 1, j] = sz
+        # Merge identical rows: a row is a live set plus what is left of the budget.
+        rows = _np.unique(_np.hstack([A, rhs[:, None]]), axis = 0)
+        A, rhs = rows[:, :-1], rows[:, -1]
+        if (rhs < 0).any():
+            # What is already at L2 exceeds the budget at some step: nothing can be added
+            # without making it worse, and the greedy admits nothing here either.
+            return [], 0, blocks, 0
+
+        Q = _np.array([acc * sz for _nm, _bf, sz, acc, _lt in items], dtype = _np.float64)
+        timeLimit = float(_os.environ.get('DEEPLOY_PROMOTE_ILP_TIME_LIMIT', '120'))
+        t0 = _time.time()
+        res = milp(-Q,
+                   constraints = LinearConstraint(A, -_np.inf, rhs),
+                   integrality = _np.ones(n),
+                   bounds = Bounds(0, 1),
+                   options = {
+                       'time_limit': timeLimit,
+                       'disp': False
+                   })
+        solveTime = _time.time() - t0
+        if res.x is None:
+            raise RuntimeError(f"residency ILP found no feasible point (status {res.status}: {res.message})")
+        x = _np.round(res.x).astype(int)
+        # Guard against solver tolerance letting a row overshoot by a byte.
+        assert (A @ x <= rhs + 0.5).all(), "residency ILP solution violates a live-sum row"
+
+        chosen = []
+        savedQ = 0
+        constUsed = 0
+        for j, (nm, bf, sz, acc, lt) in enumerate(items):
+            if not x[j]:
+                continue
+            chosen.append((nm, bf, sz))
+            savedQ += acc * sz
+            if isFlat(bf, lt):
+                constUsed += sz
+            else:
+                blocks.append((sz, lt))
+
+        optimum = int(round(savedQ))
+        bound = int(round(-res.mip_dual_bound)) if getattr(res, 'mip_dual_bound', None) is not None else optimum
+        status = 'optimal' if res.status == 0 else f'status {res.status} ({res.message.strip()})'
+        line = (f"  [PromoteTensorsToL2] ilp: {n} binaries x {A.shape[0]} rows (of {T} steps), {status} "
+                f"in {solveTime:.2f}s; optimum removes {optimum:,} B (dual bound {bound:,} B)")
+        if greedySaved is not None:
+            ratio = greedySaved / optimum if optimum else 1.0
+            line += f"; traffic-per-peak removes {int(greedySaved):,} B = {100 * ratio:.2f}% of the optimum"
+        print(line)
+        return chosen, savedQ, blocks, constUsed
 
     def apply(self, ctxt: NetworkContext, graph: gs.Graph) -> Tuple[NetworkContext, gs.Graph]:
         # If tile() has already frozen any buffer's allocation, this is the
@@ -514,7 +614,7 @@ class PromoteTensorsToL2(SequentialPass):
             candidates.sort(key = lambda x: x[2])
         elif self.strategy == 'largest':
             candidates.sort(key = lambda x: x[2], reverse = True)
-        elif self.strategy == 'traffic-per-peak':
+        elif self.strategy in ('traffic-per-peak', 'ilp'):
             pass  # ordering is decided adaptively below, not by a static sort
         elif self.strategy == 'random':
             _random.Random(self.seed).shuffle(candidates)
@@ -677,7 +777,7 @@ class PromoteTensorsToL2(SequentialPass):
             return (isinstance(buf, ConstantBuffer) and not isinstance(buf, _ReferenceBuffer)) \
                 or lt is None or _isStandaloneGraphIO(buf) or getattr(buf, '_flat', False)
 
-        if self.strategy == 'traffic-per-peak':
+        if self.strategy in ('traffic-per-peak', 'ilp'):
             # Residency as the paper states it: repeatedly admit
             #     t* = argmax_t  Q(t) / max(Delta_P(t), eps),
             # with Q(t) the off-chip traffic keeping t on-chip removes and
@@ -771,11 +871,21 @@ class PromoteTensorsToL2(SequentialPass):
 
             _ratio = _plan(adaptive = True)
             _dense = _plan(adaptive = False)
-            _chosen, _savedQ, _blocks, _constUsed = _ratio if _ratio[1] >= _dense[1] else _dense
+            _greedy = _ratio if _ratio[1] >= _dense[1] else _dense
             if _ratio[1] != _dense[1]:
                 print(f"  [PromoteTensorsToL2] traffic-per-peak: ratio-greedy saves "
                       f"{_ratio[1]:,} B, descending-Q saves {_dense[1]:,} B -- keeping "
                       f"{'ratio-greedy' if _ratio[1] >= _dense[1] else 'descending-Q'}")
+            if self.strategy == 'ilp':
+                _chosen, _savedQ, _blocks, _constUsed = self._solveResidencyILP(_pool,
+                                                                                var_blocks,
+                                                                                _T,
+                                                                                fixed_prior,
+                                                                                self.l2Budget,
+                                                                                _isFlat,
+                                                                                greedySaved = _greedy[1])
+            else:
+                _chosen, _savedQ, _blocks, _constUsed = _greedy
             for _nm, _bf, _sz in _chosen:
                 _bf._memoryLevel = 'L2'
                 if isinstance(_bf, self._AliasGroup):

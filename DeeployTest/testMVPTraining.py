@@ -339,8 +339,8 @@ if __name__ == '__main__':
                         type = str,
                         default = 'cycle-aware',
                         choices = [
-                            'traffic-per-peak', 'cycle-aware', 'greedy-score', 'knapsack-ratio', 'smallest', 'largest',
-                            'random'
+                            'traffic-per-peak', 'ilp', 'cycle-aware', 'greedy-score', 'knapsack-ratio', 'smallest',
+                            'largest', 'random'
                         ],
                         help = 'Selection strategy for PromoteTensorsToL2')
     parser.add_argument('--promoteToL2FetchBytes',

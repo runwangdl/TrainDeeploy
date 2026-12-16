@@ -179,8 +179,8 @@ class DeeployRunnerArgumentParser(argparse.ArgumentParser):
                               type = str,
                               default = 'cycle-aware',
                               choices = [
-                                  'traffic-per-peak', 'cycle-aware', 'greedy-score', 'knapsack-ratio', 'smallest',
-                                  'largest', 'random'
+                                  'traffic-per-peak', 'ilp', 'cycle-aware', 'greedy-score', 'knapsack-ratio',
+                                  'smallest', 'largest', 'random'
                               ],
                               help = 'Promotion selection strategy. Default: cycle-aware\n')
             self.add_argument('--promoteToL2Headroom',
