@@ -324,7 +324,8 @@ class PromoteTensorsToL2(SequentialPass):
                    bounds = Bounds(0, 1),
                    options = {
                        'time_limit': timeLimit,
-                       'disp': False
+                       'disp': False,
+                       'mip_rel_gap': 0.0,  # exact: HiGHS' default 1e-4 stops short of the optimum
                    })
         solveTime = _time.time() - t0
         if res.x is None:
