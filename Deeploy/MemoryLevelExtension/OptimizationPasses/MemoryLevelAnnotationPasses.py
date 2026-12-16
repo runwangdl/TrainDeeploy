@@ -886,6 +886,74 @@ class PromoteTensorsToL2(SequentialPass):
                                                                                 greedySaved = _greedy[1])
             else:
                 _chosen, _savedQ, _blocks, _constUsed = _greedy
+            if _os.environ.get('DEEPLOY_PROMOTE_DUMP'):
+                # Measurement hook: everything the residency decision was made from, plus
+                # what each planner chose, so the problem can be re-solved offline.
+                from Deeploy.DumpHooks import dumpJson, nextCallSuffix
+
+                def _cand(nm, bf, sz, acc, lt):
+                    _grp = isinstance(bf, self._AliasGroup)
+                    return {
+                        'name': nm,
+                        'size': int(sz),
+                        'acc': float(acc),
+                        'Q': float(acc * sz),
+                        'lifetime': None if lt is None else [int(lt[0]), int(lt[1])],
+                        'flat': bool(_isFlat(bf, lt)),
+                        'const': isinstance(bf, ConstantBuffer) and not isinstance(bf, _ReferenceBuffer),
+                        'graphIO': bool(_isStandaloneGraphIO(bf)),
+                        'aliasGroup': _grp,
+                        'members': [m.name for m in bf.members] if _grp else [nm],
+                        'memberLifetimes': [
+                            None if getattr(m, '_lifetime', None) is None else list(m._lifetime) for m in bf.members
+                        ] if _grp else None,
+                        'memberSizes': [int(self._bufferSize(m)) for m in bf.members] if _grp else None,
+                    }
+
+                _poolNames = {c[0] for c in _pool}
+                _allVars = {}
+                for _nm, _bf in list(ctxt.globalObjects.items()) + list(ctxt.localObjects.items()):
+                    if not isinstance(_bf, VariableBuffer) or isinstance(_bf,
+                                                                       (ConstantBuffer, TransientBuffer, _ReferenceBuffer)):
+                        continue
+                    _allVars[_nm] = {
+                        'size': int(self._bufferSize(_bf)),
+                        'lifetime': None if getattr(_bf, '_lifetime', None) is None else list(_bf._lifetime),
+                        'level': getattr(_bf, '_memoryLevel', None),
+                        'graphIO': _nm in graphIONames,
+                    }
+                dumpJson(
+                    'DEEPLOY_PROMOTE_DUMP', nextCallSuffix('DEEPLOY_PROMOTE_DUMP'), {
+                        'strategy': self.strategy,
+                        'l2Budget': int(self.l2Budget),
+                        'fixedPrior': int(fixed_prior),
+                        'alreadyL2': int(already_l2),
+                        'varBlocksAlreadyL2': [[int(sz), int(lt[0]), int(lt[1])] for sz, lt in var_blocks],
+                        'T': int(_T),
+                        'l1Safety': None if l1_safety == float('inf') else int(l1_safety),
+                        'anyFrozen': bool(any_frozen),
+                        'candidates': [
+                            dict(_cand(nm, bf, sz, acc, getattr(bf, '_lifetime', None)), inPool = nm in _poolNames)
+                            for nm, bf, sz, acc in candidates
+                        ],
+                        'pool': [_cand(*c) for c in _pool],
+                        'greedyRatio': {
+                            'chosen': [c[0] for c in _ratio[0]],
+                            'saved': float(_ratio[1])
+                        },
+                        'greedyDense': {
+                            'chosen': [c[0] for c in _dense[0]],
+                            'saved': float(_dense[1])
+                        },
+                        'chosen': [c[0] for c in _chosen],
+                        'saved': float(_savedQ),
+                        'fetchBytesTotal': int(sum(self.fetchBytes.values())) if self.fetchBytes else None,
+                        'census': {
+                            'n': dict(_censusN),
+                            'bytes': dict(_censusB)
+                        },
+                        'allVariableBuffers': _allVars,
+                    })
             for _nm, _bf, _sz in _chosen:
                 _bf._memoryLevel = 'L2'
                 if isinstance(_bf, self._AliasGroup):

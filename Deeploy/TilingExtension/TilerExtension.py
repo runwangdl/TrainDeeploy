@@ -2151,6 +2151,10 @@ def harvestFetchTraffic(ctxt, tilingSolution, layerBinding, level: str):
                 # multiBufferCoefficient is how many buffers are allocated, not how
                 # many times the data moves; it must not scale the traffic.
                 traffic[name] = traffic.get(name, 0) + numTiles * mc.size * width
+                if _os.environ.get("DEEPLOY_HARVEST_PER_NODE"):
+                    _byNode = traffic.setdefault("__by_node__", {})
+                    _byNode.setdefault(name, {})
+                    _byNode[name][layer.node.name] = _byNode[name].get(layer.node.name, 0) + numTiles * mc.size * width
     if _dbg is not None:
         diag["sample"] = _dbg
     traffic["__diag__"] = diag
@@ -2264,7 +2268,9 @@ class TilerDeployerWrapper(NetworkDeployerWrapper):
         assert (tilingSolution is None and memoryMap is None) or (tilingSolution is not None and memoryMap is not None), \
             "You need to provide both the manual tilingSolution and the memoryMap to override tiling."
 
-        schedule = self.scheduler(self.graph)
+        from Deeploy.DumpHooks import dumpJson, stageTimer
+        with stageTimer("schedule_tile"):
+            schedule = self.scheduler(self.graph)
 
         # Populate _lifetime on standalone-promoted activations so they no longer
         # appear "always alive" downstream. This drives the visualization (orange
@@ -2281,7 +2287,8 @@ class TilerDeployerWrapper(NetworkDeployerWrapper):
 
         # Pack the promoted activations (now with lifetimes) into a shared L2 pool
         # so non-overlapping ones reuse the same physical bytes.
-        self.ctxt = self.tiler._packPromotedActivationsIntoPool(self.ctxt)
+        with stageTimer("allocation_pool"):
+            self.ctxt = self.tiler._packPromotedActivationsIntoPool(self.ctxt)
 
         # NOTE: a greedy iterative re-promote pass to fill L2 with the bytes
         # freed by lifetime overlap was prototyped here but cannot run safely:
@@ -2301,15 +2308,52 @@ class TilerDeployerWrapper(NetworkDeployerWrapper):
                 ), "All tensors have to be in the default memory level when using MiniMalloc!"
 
             log.debug(" - Setup Constraint Model")
-            self.tiler.setupModel(ctxt = self.ctxt,
-                                  schedule = schedule,
-                                  layerBinding = self.layerBinding,
-                                  targetMemoryLevelMapping = self.getTargetMemoryLevelMapping())
-            tilingSolution = self.tiler.computeTilingSchedule(self.ctxt)
+            with stageTimer("tiling"):
+                self.tiler.setupModel(ctxt = self.ctxt,
+                                      schedule = schedule,
+                                      layerBinding = self.layerBinding,
+                                      targetMemoryLevelMapping = self.getTargetMemoryLevelMapping())
+                tilingSolution = self.tiler.computeTilingSchedule(self.ctxt)
 
-            memoryMap = self.tiler.computeMemoryMap(self.ctxt, tilingSolution)
+            with stageTimer("allocation"):
+                memoryMap = self.tiler.computeMemoryMap(self.ctxt, tilingSolution)
 
         assert tilingSolution is not None and memoryMap is not None
+
+        if os.environ.get("DEEPLOY_MEMORYMAP_DUMP"):
+            # Measurement hook: the placed blocks of every level, the capacity each
+            # allocation ran against, and the promoted pool, for offline load/arena checks.
+            _defaultLevel = self.Platform.memoryHierarchy._defaultMemoryLevel.name
+            _levels = {}
+            for _lvl, _steps in memoryMap.items():
+                _levels[_lvl] = {
+                    "capacity": int(self.Platform.memoryHierarchy.memoryLevels[_lvl].size),
+                    "constantTensorOffset": int(
+                        self.tiler.outerMemoryScheduler.getConstantTensorOffset(self.ctxt, _lvl, _defaultLevel)),
+                    "steps": [[{
+                        "name": b.name,
+                        "lifetime": list(b.lifetime),
+                        "addrSpace": None if getattr(b, "_addrSpace", None) is None else list(b._addrSpace),
+                    } for b in _step] for _step in _steps],
+                }
+            _pool = {}
+            for _nm, _bf in self.ctxt.globalObjects.items():
+                if _nm.startswith("PROMOTED_POOL_"):
+                    _pool[_nm] = {"packedPeak": int(np.prod(_bf.shape)), "blocks": []}
+            for _nm, _bf in self.ctxt.localObjects.items():
+                _p = getattr(_bf, "_packedIntoPool", None)
+                if _p in _pool:
+                    _pool[_p]["blocks"].append({
+                        "name": _nm,
+                        "lifetime": list(_bf._lifetime),
+                        "addrSpace": list(_bf._addrSpace),
+                    })
+            dumpJson("DEEPLOY_MEMORYMAP_DUMP", "", {
+                "memoryAllocStrategy": self.tiler.memoryAllocStrategy,
+                "defaultLevel": _defaultLevel,
+                "levels": _levels,
+                "promotedPools": _pool,
+            })
 
         _harvestPath = os.environ.get("DEEPLOY_FETCH_HARVEST")
         if _harvestPath:

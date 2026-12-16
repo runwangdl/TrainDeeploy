@@ -130,10 +130,13 @@ class MemoryLevelAwareDeployer(NetworkDeployer, MemorySummaryMixin):
 
     def bind(self):
         log.info("- Perform Memory Level Annotation")
-        _populateLifetimesForAnnotation(self)
+        from Deeploy.DumpHooks import stageTimer
+        with stageTimer("schedule_prebind"):
+            _populateLifetimesForAnnotation(self)
         # LMACAN: Annotate before bind because during binding (specifically alignToContext) templates
         #         may expect the memoryLevel annotation already.
-        self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
+        with stageTimer("residency"):
+            self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
 
         ret = super().bind()
         if not ret:
@@ -175,10 +178,13 @@ class MemoryLevelAwareSignPropDeployer(SignPropDeployer, MemorySummaryMixin):
 
     def bind(self):
         log.info("- Perform Memory Level Annotation")
-        _populateLifetimesForAnnotation(self)
+        from Deeploy.DumpHooks import stageTimer
+        with stageTimer("schedule_prebind"):
+            _populateLifetimesForAnnotation(self)
         # LMACAN: Annotate before bind because during binding (specifically alignToContext) templates
         #         may expect the memoryLevel annotation already.
-        self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
+        with stageTimer("residency"):
+            self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
 
         ret = super().bind()
         if not ret:
@@ -216,6 +222,26 @@ def _populateLifetimesForAnnotation(deployer):
             deployer.ctxt.lookup(name)._lifetime = lt
         except Exception:
             pass
+    # Measurement hook (DEEPLOY_PROMOTE_DUMP): the schedule the lifetimes were read
+    # off, so an offline tool can recompute them for other orders.
+    import os as _os
+    if _os.environ.get("DEEPLOY_PROMOTE_DUMP"):
+        from Deeploy.DumpHooks import dumpJson
+        _flat = []
+        for item in schedule:
+            _nodes = [item] if isinstance(item, gs.Node) else [n for n in item if isinstance(n, gs.Node)]
+            for node in _nodes:
+                _flat.append({
+                    "name": node.name,
+                    "op": node.op,
+                    "inputs": [t.name for t in node.inputs if t is not None],
+                    "outputs": [t.name for t in node.outputs if t is not None],
+                })
+        dumpJson("DEEPLOY_PROMOTE_DUMP", ".schedule.json", {
+            "schedule": _flat,
+            "exporterOrder": [n.name for n in deployer.graph.nodes],
+            "lifetimes": {k: list(v) for k, v in lifetimes.items()},
+        })
     # NOTE: do NOT stash the schedule on ctxt. ctxt gets pickled by
     # exportDeeployState() and gs.Node has circular references that exceed
     # Python's default recursion depth during pickling. tile() will recompute
@@ -239,10 +265,13 @@ class MemoryDeployerWrapper(NetworkDeployerWrapper, MemorySummaryMixin):
 
     def bind(self):
         log.info("- Perform Memory Level Annotation")
-        _populateLifetimesForAnnotation(self)
+        from Deeploy.DumpHooks import stageTimer
+        with stageTimer("schedule_prebind"):
+            _populateLifetimesForAnnotation(self)
         # LMACAN: Annotate before bind because during binding (specifically alignToContext) templates
         #         may expect the memoryLevel annotation already.
-        self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
+        with stageTimer("residency"):
+            self.ctxt, self.graph = self.memoryLevelAnnotationOptimizer.optimize(self.ctxt, self.graph)
 
         ret = super().bind()
         if not ret:
