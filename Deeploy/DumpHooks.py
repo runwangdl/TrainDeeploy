@@ -8,6 +8,7 @@ DEEPLOY_PROMOTE_DUMP=<base>    PromoteTensorsToL2 writes <base>.callN.json, the
                                deployer writes <base>.schedule.json
 DEEPLOY_MEMORYMAP_DUMP=<json>  the tiler writes the final memory map (all levels)
 DEEPLOY_HARVEST_PER_NODE=1     the fetch harvest also records per-node traffic
+DEEPLOY_TILING_DUMP=<json>     the tiler writes every node's resolved tiles per level
 
 Nothing here changes a decision of the compiler; the hooks only observe.
 """

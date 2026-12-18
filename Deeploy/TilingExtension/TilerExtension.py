@@ -2355,6 +2355,33 @@ class TilerDeployerWrapper(NetworkDeployerWrapper):
                 "promotedPools": _pool,
             })
 
+        if os.environ.get("DEEPLOY_TILING_DUMP"):
+            # Measurement hook: the resolved tile of every tensor of every node, per
+            # memory level (element count, multi-buffer factor, tile shape), paired
+            # with the layer the way harvestFetchTraffic pairs them.
+            _nodes = []
+            for _layer, _pattern in zip(self.layerBinding.values(), tilingSolution):
+                _ncs = getattr(_pattern, "nodeConstraints", None) or [_pattern]
+                for _nc in _ncs:
+                    _tensors = {}
+                    for _tn, _tc in (getattr(_nc, "tensorMemoryConstraints", None) or {}).items():
+                        _tensors[_tn] = {
+                            _lvl: {
+                                "size": _mc.size if isinstance(_mc.size, int) else str(_mc.size),
+                                "multiBuffer": _mc.multiBufferCoefficient if isinstance(_mc.multiBufferCoefficient, int) else str(_mc.multiBufferCoefficient),
+                                "shape": None if _mc.shape is None else list(_mc.shape),
+                            } for _lvl, _mc in _tc.memoryConstraints.items()
+                        }
+                    _nodes.append({
+                        "node": _layer.node.name,
+                        "op": _layer.node.op,
+                        "inputs": [t.name for t in _layer.node.inputs],
+                        "outputs": [t.name for t in _layer.node.outputs],
+                        "levels": {t.name: getattr(self.ctxt.lookup(t.name), "_memoryLevel", None) for t in _layer.node.inputs + _layer.node.outputs if self.ctxt.is_global(t.name) or self.ctxt.is_local(t.name)},
+                        "tensors": _tensors,
+                    })
+            dumpJson("DEEPLOY_TILING_DUMP", "", {"nodes": _nodes})
+
         _harvestPath = os.environ.get("DEEPLOY_FETCH_HARVEST")
         if _harvestPath:
             import json as _json
