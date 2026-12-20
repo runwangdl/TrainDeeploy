@@ -4,6 +4,7 @@
 """Measurement-only hooks, all switched on by environment variables and inert otherwise.
 
 DEEPLOY_STAGE_TIMING=<csv>     append "stage,seconds,pid" per timed mid-end stage
+                               (incl. tiling_solve and one minimalloc_<level> row per call)
 DEEPLOY_PROMOTE_DUMP=<base>    PromoteTensorsToL2 writes <base>.callN.json, the
                                deployer writes <base>.schedule.json
 DEEPLOY_MEMORYMAP_DUMP=<json>  the tiler writes the final memory map (all levels)
@@ -28,8 +29,16 @@ def stageTimer(stage: str):
     try:
         yield
     finally:
-        with open(path, "a") as fh:
-            fh.write(f"{_tag()},{stage},{time.perf_counter() - t0:.6f},{os.getpid()}\n")
+        recordStage(stage, time.perf_counter() - t0)
+
+
+def recordStage(stage: str, seconds: float) -> None:
+    """Append one timing row; inert unless DEEPLOY_STAGE_TIMING is set."""
+    path = os.environ.get("DEEPLOY_STAGE_TIMING")
+    if not path:
+        return
+    with open(path, "a") as fh:
+        fh.write(f"{_tag()},{stage},{seconds:.6f},{os.getpid()}\n")
 
 
 def _tag() -> str:

@@ -641,6 +641,8 @@ class Tiler():
         environment variable to be set to the installation directory.
         """
 
+        import time as _time
+        _t0 = _time.perf_counter()
         blockNames = {block.name for block in memoryMap}
 
         # In-place alias outputs whose target is in the same memoryMap share
@@ -757,6 +759,8 @@ class Tiler():
             target = targetBlocks.get(ctxt.dealiasBuffer(memoryBlock.name))
             memoryBlock._addrSpace = target._addrSpace if target is not None else (0, 0)
 
+        from Deeploy.DumpHooks import recordStage
+        recordStage(f"minimalloc_{memoryLevel}", _time.perf_counter() - _t0)
         return memoryMap
 
     def computeTilingSchedule(self, ctxt: NetworkContext) -> TilingSolution:
@@ -786,7 +790,9 @@ class Tiler():
         initialize the constraint model and symbolic memory constraints.
         """
         assert self.tilerModel is not None and self.symbolicMemoryConstraints is not None, "Set up the model before trying to compute a schedule!"
-        collector = self.tilerModel.trySolveModel()
+        from Deeploy.DumpHooks import stageTimer
+        with stageTimer("tiling_solve"):
+            collector = self.tilerModel.trySolveModel()
         tilingSolution = self._getTilingSolution(self.tilerModel, ctxt, collector, self.symbolicMemoryConstraints)
         if not self.memoryAllocStrategy == "MiniMalloc":
             assert self.tilerModel is not None
