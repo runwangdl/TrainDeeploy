@@ -318,15 +318,16 @@ class PromoteTensorsToL2(SequentialPass):
         Q = _np.array([acc * sz for _nm, _bf, sz, acc, _lt in items], dtype = _np.float64)
         timeLimit = float(_os.environ.get('DEEPLOY_PROMOTE_ILP_TIME_LIMIT', '120'))
         t0 = _time.time()
-        res = milp(-Q,
-                   constraints = LinearConstraint(A, -_np.inf, rhs),
-                   integrality = _np.ones(n),
-                   bounds = Bounds(0, 1),
-                   options = {
-                       'time_limit': timeLimit,
-                       'disp': False,
-                       'mip_rel_gap': 0.0,  # exact: HiGHS' default 1e-4 stops short of the optimum
-                   })
+        res = milp(
+            -Q,
+            constraints = LinearConstraint(A, -_np.inf, rhs),
+            integrality = _np.ones(n),
+            bounds = Bounds(0, 1),
+            options = {
+                'time_limit': timeLimit,
+                'disp': False,
+                'mip_rel_gap': 0.0,  # exact: HiGHS' default 1e-4 stops short of the optimum
+            })
         solveTime = _time.time() - t0
         if res.x is None:
             raise RuntimeError(f"residency ILP found no feasible point (status {res.status}: {res.message})")
