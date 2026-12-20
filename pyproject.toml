@@ -28,6 +28,7 @@ dependencies = [
 'argparse',
 'toml',
 'ortools',
+'scipy>=1.9',
 'plotly',
 'coloredlogs',
 'pytest',
